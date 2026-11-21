@@ -8,6 +8,10 @@ import numpy.typing as npt
 import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
+from pathlib import Path
+from cs336_basics.tokenizer import Tokenizer
+from cs336_basics.byte_pair_encoder import BytePairEncoder
+from cs336_basics.common import pre_tokenize
 
 
 def run_linear(
@@ -559,8 +563,22 @@ def get_tokenizer(
     Returns:
         A BPE tokenizer that uses the provided vocab, merges, and special tokens.
     """
-    raise NotImplementedError
+    return Tokenizer(vocab, special_tokens or [], merges)
 
+def get_vocabulary() -> dict[int, bytes] :
+        """
+        Returns initial volcabulary. 
+        The return type is mapping from tokenId to byte representation of the token
+        of a token
+        """
+
+        # for now let's only get the vocabulary for english characters
+        vocab: dict[int, bytes] = {}
+
+        for i in range(0, 256):
+            vocab[i] = bytes([i])
+
+        return vocab
 
 def run_train_bpe(
     input_path: str | os.PathLike,
@@ -589,4 +607,9 @@ def run_train_bpe(
                 representing that <token1> was merged with <token2>.
                 Merges are ordered by order of creation.
     """
-    raise NotImplementedError
+    file_contents = Path(input_path).read_text(encoding="utf-8")
+    byte_tokens_freq: dict[tuple[int, ...], int] = pre_tokenize(file_contents, special_tokens)
+    initial_vocab = get_vocabulary()
+
+    bpe: BytePairEncoder =  BytePairEncoder(initial_vocab, special_tokens)
+    return bpe.train(byte_tokens_freq, vocab_size)

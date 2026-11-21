@@ -161,3 +161,15 @@ cython_debug/
 
 .ruff_cache/
 *.zip
+# Local files
+.venv/
+__pycache__/
+.pytest_cache/
+*.prof
+
+# Datasets and training artifacts
+data/
+checkpoints/
+*.pt
+*.pth
+*.safetensors

@@ -25,6 +25,8 @@ def find_chunk_boundaries(
     chunk_boundaries = [i * chunk_size for i in range(desired_num_chunks + 1)]
     chunk_boundaries[-1] = file_size
 
+    print(f"chunk boundaries are {chunk_boundaries}")
+
     mini_chunk_size = 4096  # Read ahead by 4k bytes at a time
 
     for bi in range(1, len(chunk_boundaries) - 1):
@@ -32,6 +34,7 @@ def find_chunk_boundaries(
         file.seek(initial_position)  # Start at boundary guess
         while True:
             mini_chunk = file.read(mini_chunk_size)  # Read a mini chunk
+            # print(f"\nmini chunk is \n\n {mini_chunk}")
 
             # If EOF, this boundary should be at the end of the file
             if mini_chunk == b"":
@@ -40,6 +43,7 @@ def find_chunk_boundaries(
 
             # Find the special token in the mini chunk
             found_at = mini_chunk.find(split_special_token)
+            # print(f"found_at is {found_at}")
             if found_at != -1:
                 chunk_boundaries[bi] = initial_position + found_at
                 break
@@ -50,9 +54,10 @@ def find_chunk_boundaries(
 
 
 ## Usage
-with open(..., "rb") as f:
+with open("/home/johngalt/projects/assignment1-basics/data/test-stories.txt", "rb") as f:
     num_processes = 4
     boundaries = find_chunk_boundaries(f, num_processes, b"<|endoftext|>")
+    print(f"boundaries are {boundaries}")
 
     # The following is a serial implementation, but you can parallelize this
     # by sending each start/end pair to a set of processes.
