@@ -1,6 +1,6 @@
 import torch
-from torch import nn
 from einops import rearrange
+from torch import nn
 
 from cs336_basics.linear import Linear
 from cs336_basics.rope import RotaryPositionalEmbedding

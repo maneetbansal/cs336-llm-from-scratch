@@ -2,26 +2,28 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
+from pathlib import Path
 from typing import IO, Any, BinaryIO
 
 import numpy.typing as npt
 import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
-from pathlib import Path
-from cs336_basics.tokenizer import Tokenizer
+
 from cs336_basics.byte_pair_encoder import BytePairEncoder
 from cs336_basics.common import pre_tokenize
-from cs336_basics.linear import Linear
 from cs336_basics.embedding import Embedding
-from cs336_basics.rms_norm import RMSNorm
-from cs336_basics.swiglu import SwiGLU
-from cs336_basics.rope import RotaryPositionalEmbedding
-from cs336_basics.softmax import softmax
-from cs336_basics.scaled_dot_product_attention import scaled_dot_product_attention
+from cs336_basics.linear import Linear
 from cs336_basics.multi_head_self_attension import MultiHeadSelfAttention
+from cs336_basics.rms_norm import RMSNorm
+from cs336_basics.rope import RotaryPositionalEmbedding
+from cs336_basics.scaled_dot_product_attention import scaled_dot_product_attention
+from cs336_basics.softmax import softmax
+from cs336_basics.swiglu import SwiGLU
+from cs336_basics.tokenizer import Tokenizer
 from cs336_basics.transformer_block import TransformerBlock
 from cs336_basics.transformer_lm import TransformerLM
+
 
 def run_linear(
     d_in: int,
@@ -105,7 +107,6 @@ def run_swiglu(
     return swiglu(in_features)
 
 
-
 def run_scaled_dot_product_attention(
     Q: Float[Tensor, " ... queries d_k"],
     K: Float[Tensor, " ... keys d_k"],
@@ -124,7 +125,7 @@ def run_scaled_dot_product_attention(
     Returns:
         Float[Tensor, " ... queries d_v"]: Output of SDPA
     """
-    return scaled_dot_product_attention(Q, K, V , mask)
+    return scaled_dot_product_attention(Q, K, V, mask)
 
 
 def run_multihead_self_attention(
@@ -158,9 +159,23 @@ def run_multihead_self_attention(
         Float[Tensor, " ... sequence_length d_model"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
-    mhsa : MultiHeadSelfAttention = MultiHeadSelfAttention(d_model= d_model, num_heads=num_heads, max_seq_len = in_features.shape[-2], device=in_features.device, dtype=in_features.dtype)
-    mhsa.load_state_dict({"q_proj.weight": q_proj_weight, "k_proj.weight": k_proj_weight, "v_proj.weight": v_proj_weight, "o_proj.weight": o_proj_weight})
+    mhsa: MultiHeadSelfAttention = MultiHeadSelfAttention(
+        d_model=d_model,
+        num_heads=num_heads,
+        max_seq_len=in_features.shape[-2],
+        device=in_features.device,
+        dtype=in_features.dtype,
+    )
+    mhsa.load_state_dict(
+        {
+            "q_proj.weight": q_proj_weight,
+            "k_proj.weight": k_proj_weight,
+            "v_proj.weight": v_proj_weight,
+            "o_proj.weight": o_proj_weight,
+        }
+    )
     return mhsa(in_features)
+
 
 def run_multihead_self_attention_with_rope(
     d_model: int,
@@ -199,8 +214,23 @@ def run_multihead_self_attention_with_rope(
         Float[Tensor, " ... sequence_length d_model"]: Tensor with the output of running your optimized, batched multi-headed attention
         implementation with the given QKV projection weights and input features.
     """
-    mhsa : MultiHeadSelfAttention = MultiHeadSelfAttention(d_model= d_model, num_heads=num_heads, theta= theta,  max_seq_len = max_seq_len, device=in_features.device, dtype=in_features.dtype, use_rope=True)
-    mhsa.load_state_dict({"q_proj.weight": q_proj_weight, "k_proj.weight": k_proj_weight, "v_proj.weight": v_proj_weight, "o_proj.weight": o_proj_weight})
+    mhsa: MultiHeadSelfAttention = MultiHeadSelfAttention(
+        d_model=d_model,
+        num_heads=num_heads,
+        theta=theta,
+        max_seq_len=max_seq_len,
+        device=in_features.device,
+        dtype=in_features.dtype,
+        use_rope=True,
+    )
+    mhsa.load_state_dict(
+        {
+            "q_proj.weight": q_proj_weight,
+            "k_proj.weight": k_proj_weight,
+            "v_proj.weight": v_proj_weight,
+            "o_proj.weight": o_proj_weight,
+        }
+    )
     return mhsa(x=in_features, token_positions=token_positions)
 
 
@@ -297,18 +327,31 @@ def run_transformer_block(
         Float[Tensor, "batch sequence_length d_model"] Tensor with the output of
         running the Transformer block on the input features while using RoPE.
     """
-    transformer_block: TransformerBlock = TransformerBlock(d_model=d_model, num_heads=num_heads,d_ff=d_ff,theta=theta,max_seq_len=max_seq_len,device=in_features.device,dtype=in_features.dtype)
-    transformer_block.load_state_dict({"mha.q_proj.weight": weights["attn.q_proj.weight"],
-    "mha.k_proj.weight": weights["attn.k_proj.weight"],
-    "mha.v_proj.weight": weights["attn.v_proj.weight"],
-    "mha.o_proj.weight": weights["attn.output_proj.weight"],
-    "rms_norm_mha.weight": weights["ln1.weight"],
-    "swiglu.w1.weight": weights["ffn.w1.weight"],
-    "swiglu.w2.weight": weights["ffn.w2.weight"],
-    "swiglu.w3.weight": weights["ffn.w3.weight"],
-    "rms_norm_ffn.weight": weights["ln2.weight"]})
-    
+    transformer_block: TransformerBlock = TransformerBlock(
+        d_model=d_model,
+        num_heads=num_heads,
+        d_ff=d_ff,
+        theta=theta,
+        max_seq_len=max_seq_len,
+        device=in_features.device,
+        dtype=in_features.dtype,
+    )
+    transformer_block.load_state_dict(
+        {
+            "mha.q_proj.weight": weights["attn.q_proj.weight"],
+            "mha.k_proj.weight": weights["attn.k_proj.weight"],
+            "mha.v_proj.weight": weights["attn.v_proj.weight"],
+            "mha.o_proj.weight": weights["attn.output_proj.weight"],
+            "rms_norm_mha.weight": weights["ln1.weight"],
+            "swiglu.w1.weight": weights["ffn.w1.weight"],
+            "swiglu.w2.weight": weights["ffn.w2.weight"],
+            "swiglu.w3.weight": weights["ffn.w3.weight"],
+            "rms_norm_ffn.weight": weights["ln2.weight"],
+        }
+    )
+
     return transformer_block(in_features)
+
 
 def run_transformer_lm(
     vocab_size: int,
@@ -389,15 +432,17 @@ def run_transformer_lm(
         Float[Tensor, "batch_size sequence_length vocab_size"]: Tensor with the predicted unnormalized
         next-word distribution for each token.
     """
-    transformer_lm: TransformerLM = TransformerLM(vocab_size=vocab_size,
+    transformer_lm: TransformerLM = TransformerLM(
+        vocab_size=vocab_size,
         context_length=context_length,
         num_layers=num_layers,
         d_model=d_model,
         num_heads=num_heads,
         d_ff=d_ff,
-        theta= rope_theta,
+        theta=rope_theta,
         device=weights["token_embeddings.weight"].device,
-        dtype=weights["token_embeddings.weight"].dtype,)
+        dtype=weights["token_embeddings.weight"].dtype,
+    )
 
     state_dict = {
         "embedding.weight": weights["token_embeddings.weight"],
@@ -405,22 +450,22 @@ def run_transformer_lm(
         "lm_head.weight": weights["lm_head.weight"],
     }
     for i in range(num_layers):
-        state_dict.update({
-            f"blocks.{i}.mha.q_proj.weight": weights[f"layers.{i}.attn.q_proj.weight"],
-            f"blocks.{i}.mha.k_proj.weight": weights[f"layers.{i}.attn.k_proj.weight"],
-            f"blocks.{i}.mha.v_proj.weight": weights[f"layers.{i}.attn.v_proj.weight"],
-            f"blocks.{i}.mha.o_proj.weight": weights[f"layers.{i}.attn.output_proj.weight"],
-
-            f"blocks.{i}.rms_norm_mha.weight": weights[f"layers.{i}.ln1.weight"],
-            f"blocks.{i}.rms_norm_ffn.weight": weights[f"layers.{i}.ln2.weight"],
-
-            f"blocks.{i}.swiglu.w1.weight": weights[f"layers.{i}.ffn.w1.weight"],
-            f"blocks.{i}.swiglu.w2.weight": weights[f"layers.{i}.ffn.w2.weight"],
-            f"blocks.{i}.swiglu.w3.weight": weights[f"layers.{i}.ffn.w3.weight"],
-        })
+        state_dict.update(
+            {
+                f"blocks.{i}.mha.q_proj.weight": weights[f"layers.{i}.attn.q_proj.weight"],
+                f"blocks.{i}.mha.k_proj.weight": weights[f"layers.{i}.attn.k_proj.weight"],
+                f"blocks.{i}.mha.v_proj.weight": weights[f"layers.{i}.attn.v_proj.weight"],
+                f"blocks.{i}.mha.o_proj.weight": weights[f"layers.{i}.attn.output_proj.weight"],
+                f"blocks.{i}.rms_norm_mha.weight": weights[f"layers.{i}.ln1.weight"],
+                f"blocks.{i}.rms_norm_ffn.weight": weights[f"layers.{i}.ln2.weight"],
+                f"blocks.{i}.swiglu.w1.weight": weights[f"layers.{i}.ffn.w1.weight"],
+                f"blocks.{i}.swiglu.w2.weight": weights[f"layers.{i}.ffn.w2.weight"],
+                f"blocks.{i}.swiglu.w3.weight": weights[f"layers.{i}.ffn.w3.weight"],
+            }
+        )
 
     transformer_lm.load_state_dict(state_dict)
-    
+
     return transformer_lm(in_indices)
 
 
@@ -629,20 +674,22 @@ def get_tokenizer(
     """
     return Tokenizer(vocab, special_tokens or [], merges)
 
-def get_vocabulary() -> dict[int, bytes] :
-        """
-        Returns initial volcabulary. 
-        The return type is mapping from tokenId to byte representation of the token
-        of a token
-        """
 
-        # for now let's only get the vocabulary for english characters
-        vocab: dict[int, bytes] = {}
+def get_vocabulary() -> dict[int, bytes]:
+    """
+    Returns initial volcabulary.
+    The return type is mapping from tokenId to byte representation of the token
+    of a token
+    """
 
-        for i in range(0, 256):
-            vocab[i] = bytes([i])
+    # for now let's only get the vocabulary for english characters
+    vocab: dict[int, bytes] = {}
 
-        return vocab
+    for i in range(0, 256):
+        vocab[i] = bytes([i])
+
+    return vocab
+
 
 def run_train_bpe(
     input_path: str | os.PathLike,
@@ -675,5 +722,5 @@ def run_train_bpe(
     byte_tokens_freq: dict[tuple[int, ...], int] = pre_tokenize(file_contents, special_tokens)
     initial_vocab = get_vocabulary()
 
-    bpe: BytePairEncoder =  BytePairEncoder(initial_vocab, special_tokens)
+    bpe: BytePairEncoder = BytePairEncoder(initial_vocab, special_tokens)
     return bpe.train(byte_tokens_freq, vocab_size)

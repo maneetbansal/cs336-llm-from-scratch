@@ -1,9 +1,9 @@
 import torch
 from torch import nn
 
+from cs336_basics.multi_head_self_attension import MultiHeadSelfAttention
 from cs336_basics.rms_norm import RMSNorm
 from cs336_basics.swiglu import SwiGLU
-from cs336_basics.multi_head_self_attension import MultiHeadSelfAttention
 
 
 class TransformerBlock(nn.Module):

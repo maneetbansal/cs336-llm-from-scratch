@@ -1,5 +1,6 @@
 import torch
 from torch import nn, sigmoid
+
 from cs336_basics.linear import Linear
 
 
