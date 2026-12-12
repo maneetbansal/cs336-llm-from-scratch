@@ -4,9 +4,10 @@ from .common import pre_tokenize
 
 MAX_VOCAB_SIZE: int = 300
 
-def get_vocabulary() -> dict[int, bytes] :
+
+def get_vocabulary() -> dict[int, bytes]:
     """
-    Returns initial volcabulary. 
+    Returns initial volcabulary.
     The return type is mapping from tokenId to byte representation of the token
     of a token
     """
@@ -18,6 +19,7 @@ def get_vocabulary() -> dict[int, bytes] :
         vocab[i] = bytes([i])
 
     return vocab
+
 
 training_text = (
     "hello hello hello hello "
@@ -37,7 +39,7 @@ byte_tokens_freq: dict[tuple[int, ...], int] = pre_tokenize(training_text, speci
 
 initial_vocab = get_vocabulary()
 
-bpe: BytePairEncoder =  BytePairEncoder(initial_vocab, special_tokens)
+bpe: BytePairEncoder = BytePairEncoder(initial_vocab, special_tokens)
 trained_vocab, merges = bpe.train(byte_tokens_freq, MAX_VOCAB_SIZE)
 
 tokenizer = Tokenizer(trained_vocab, special_tokens, merges)
@@ -52,6 +54,3 @@ print("Token IDs:", ids)
 print("Decoded: ", decoded)
 
 assert decoded == text
-
-
-
