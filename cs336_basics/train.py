@@ -46,19 +46,31 @@ def parse_args():
     parser.add_argument("--eval-every", type=int, default=25)
     parser.add_argument("--eval-batches", type=int, default=4)
     parser.add_argument("--checkpoint-every", type=int, default=25)
+    parser.add_argument("--overfit-single-batch", action="store_true")
 
     return parser.parse_args()
 
 
-def batch_loss(model, tokens, args):
-    inputs, targets = get_batch(tokens, args.batch_size, args.context_length, args.device)
-    logits = model(inputs)  # [batch_size, context_length, vocab_size]
+def batch_loss(model, tokens, args, fixed_batch=None):
+    if fixed_batch is not None:
+        inputs, targets = fixed_batch
+    else:
+        inputs, targets = get_batch(
+            tokens,
+            args.batch_size,
+            args.context_length,
+            args.device,
+        )
 
-    # One row of logits and one target per token position.
-    return cross_entropy(logits.flatten(0, 1), targets.flatten())
+    logits = model(inputs)
+
+    return cross_entropy(
+        logits.flatten(0, 1),
+        targets.flatten(),
+    )
 
 
-def train_step(model, optimizer, train_tokens, iteration, args):
+def train_step(model, optimizer, train_tokens, iteration, args, fixed_batch=None):
     lr = get_lr_cosine_schedule(
         iteration,
         args.max_lr,
@@ -70,7 +82,7 @@ def train_step(model, optimizer, train_tokens, iteration, args):
         group["lr"] = lr
 
     optimizer.zero_grad(set_to_none=True)
-    loss = batch_loss(model, train_tokens, args)
+    loss = batch_loss(model, train_tokens, args, fixed_batch)
     loss.backward()
     gradient_clipping(model.parameters(), args.grad_clip)
     optimizer.step()
@@ -116,8 +128,19 @@ def main():
     args.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     model.train()
 
+    fixed_batch = None
+
+    if args.overfit_single_batch:
+        fixed_batch = get_batch(
+            train_tokens,
+            args.batch_size,
+            args.context_length,
+            args.device,
+        )
+        print("Overfitting a single fixed minibatch")
+
     for iteration in range(start_iteration, args.max_iterations):
-        loss, lr = train_step(model, optimizer, train_tokens, iteration, args)
+        loss, lr = train_step(model, optimizer, train_tokens, iteration, args, fixed_batch)
         completed = iteration + 1
 
         if completed % args.log_every == 0:
