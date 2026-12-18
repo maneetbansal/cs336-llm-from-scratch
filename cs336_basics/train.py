@@ -6,6 +6,18 @@ import torch
 
 from cs336_basics.checkpoint import load_checkpoint, save_checkpoint
 from cs336_basics.get_batch import get_batch
+from cs336_basics.instrumentation.experiment_logger import (
+    ExperimentLogger,
+)
+from cs336_basics.instrumentation.flops_estimator import (
+    estimate_training_flops_per_token,
+)
+from cs336_basics.instrumentation.performance_monitor import (
+    PerformanceMonitor,
+)
+from cs336_basics.instrumentation.training_progress import (
+    TrainingProgress,
+)
 from cs336_basics.loss import cross_entropy
 
 # Match these import paths to your repo.
@@ -47,6 +59,9 @@ def parse_args():
     parser.add_argument("--eval-batches", type=int, default=4)
     parser.add_argument("--checkpoint-every", type=int, default=25)
     parser.add_argument("--overfit-single-batch", action="store_true")
+
+    parser.add_argument("--run-dir", type=Path, default=Path("runs/default"))
+    parser.add_argument("--peak-tflops", type=float, default=None)
 
     return parser.parse_args()
 
@@ -139,19 +154,123 @@ def main():
         )
         print("Overfitting a single fixed minibatch")
 
+    flops_per_token = estimate_training_flops_per_token(
+        vocab_size=args.vocab_size,
+        context_length=args.context_length,
+        d_model=args.d_model,
+        d_ff=args.d_ff,
+        num_layers=args.num_layers,
+    )
+
+    performance = PerformanceMonitor(
+        device=args.device,
+        flops_per_token=flops_per_token,
+        peak_tflops=args.peak_tflops,
+    )
+
+    progress = TrainingProgress()
+
+    logger = ExperimentLogger(output_dir=args.run_dir)
+
+    tokens_per_step = args.batch_size * args.context_length
+
+    num_params = sum(p.numel() for p in model.parameters())
+
+    logger.save_config(
+        {
+            **vars(args),
+            "num_params": num_params,
+            "flops_per_token": flops_per_token,
+            "tokens_per_step": tokens_per_step,
+        }
+    )
+
+    if start_iteration >= args.max_iterations:
+        print("No remaining training iterations")
+        return
+
+    performance.start_run()
+    performance.start_window()
+
     for iteration in range(start_iteration, args.max_iterations):
-        loss, lr = train_step(model, optimizer, train_tokens, iteration, args, fixed_batch)
+        loss, lr = train_step(
+            model,
+            optimizer,
+            train_tokens,
+            iteration,
+            args,
+            fixed_batch,
+        )
+
         completed = iteration + 1
 
-        if completed % args.log_every == 0:
-            print(f"step={completed} train_loss={loss.item():.4f} lr={lr:.3e}")
+        performance.record_step(tokens_per_step)
+        progress.record_step(loss, lr)
 
-        if completed % args.eval_every == 0:
+        should_log = completed % args.log_every == 0
+
+        should_eval = completed % args.eval_every == 0
+
+        should_checkpoint = completed % args.checkpoint_every == 0 or completed == args.max_iterations
+
+        is_last_step = completed == args.max_iterations
+
+        # Close the training measurement window before
+        # evaluation or checkpointing.
+        close_window = should_log or should_eval or should_checkpoint or is_last_step
+
+        if close_window:
+            performance_metrics = performance.stop_window()
+            progress_metrics = progress.collect_metrics()
+
+            logger.log(
+                {
+                    "type": "train",
+                    "step": completed,
+                    "total_tokens": completed * tokens_per_step,
+                    "performance": performance_metrics,
+                    "progress": progress_metrics,
+                }
+            )
+
+            progress.reset()
+
+        if should_eval:
             val_loss = evaluate(model, val_tokens, args)
-            print(f"step={completed} val_loss={val_loss:.4f}")
+            logger.log(
+                {
+                    "type": "validation",
+                    "step": completed,
+                    "progress": progress.collect_validation_metrics(val_loss),
+                }
+            )
 
-        if completed % args.checkpoint_every == 0 or completed == args.max_iterations:
-            save_checkpoint(model, optimizer, completed, args.checkpoint_path)
+        if should_checkpoint:
+            save_checkpoint(
+                model,
+                optimizer,
+                completed,
+                args.checkpoint_path,
+            )
+
+        if close_window and not is_last_step:
+            performance.start_window()
+
+    total_time = performance.elapsed_time()
+    total_steps = args.max_iterations - start_iteration
+    total_tokens = total_steps * tokens_per_step
+
+    logger.log(
+        {
+            "type": "summary",
+            "total_training_seconds": total_time,
+            "total_steps": total_steps,
+            "total_tokens": total_tokens,
+            "end_to_end_tokens_per_sec": total_tokens / total_time,
+        }
+    )
+
+    print(f"\nTraining completed in {total_time:.2f} seconds")
 
 
 if __name__ == "__main__":

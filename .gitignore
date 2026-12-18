@@ -170,6 +170,7 @@ __pycache__/
 # Datasets and training artifacts
 data/
 checkpoints/
+runs/
 *.pt
 *.pth
 *.safetensors
