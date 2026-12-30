@@ -159,3 +159,39 @@ Both runs retained FP32 tensor storage and recorded the same peak allocation.
 That raised the next question. Could BF16 mixed precision reduce memory use
 as well as step time? With one run per setting and no recorded seed, the
 validation losses are descriptive only.
+
+## 5. BF16 mixed precision
+
+Would lower precision for eligible forward operations also reduce peak
+memory? This run kept the model and 16,384 tokens per step from section 4.
+The trainer enabled BF16 autocast for the model forward pass during training
+and validation. It converted logits to FP32 for cross-entropy and kept model
+parameters and AdamW state in FP32. Remaining FP32 matrix multiplications
+used the `highest` setting.
+
+Use the trainer from the commit introducing this section and the setup in
+section 1. Run the [BF16 script](scripts/bf16_scaling.sh) from the repository
+root with a fresh `runs/a40_bf16_precision/` directory.
+
+```sh
+bash experiments/scripts/bf16_scaling.sh
+```
+
+| Measurement | FP32 | TF32 allowed | [BF16](results/nvidia_a40/raw/a40_bf16_precision/) |
+| --- | ---: | ---: | ---: |
+| Steady-state tokens/s | 122,147 | 164,460 | 189,682 |
+| End-to-end tokens/s | 117,631 | 157,784 | 180,561 |
+| Steady-state step time (ms) | 134.13 | 99.62 | 86.38 |
+| Reference peak TFLOP/s | 37.4 | 74.8 | 149.7 |
+| Estimated MFU | 23.65% | 15.92% | 9.17% |
+| Peak allocated memory (GiB) | 3.957 | 3.957 | 3.646 |
+| Final validation loss | 2.964 | 2.995 | 2.916 |
+
+BF16 delivered 55.3% more steady-state tokens/s than FP32 and 15.3% more
+than TF32. Peak allocated memory fell by 7.9% relative to FP32. The FP32
+logits alone occupy 625 MiB at this batch size and vocabulary size. The
+window peaks cannot identify which tensors were live at the peak.
+
+Each setting had one unseeded run, so the loss differences give little
+evidence about model quality. The BF16 run at context length 64 became the
+reference for testing longer sequences at a fixed number of tokens per step.

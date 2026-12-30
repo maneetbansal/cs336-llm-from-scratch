@@ -63,6 +63,7 @@ def parse_args():
     parser.add_argument("--run-dir", type=Path, default=Path("runs/default"))
     parser.add_argument("--peak-tflops", type=float, default=None)
     parser.add_argument("--matmul-precision", choices=["highest", "high", "medium"], default="highest")
+    parser.add_argument("--amp-dtype", choices=["fp32", "bf16"], default="fp32")
 
     return parser.parse_args()
 
@@ -78,10 +79,17 @@ def batch_loss(model, tokens, args, fixed_batch=None):
             args.device,
         )
 
-    logits = model(inputs)
+    with (
+        torch.autocast(
+            device_type=torch.device(args.device).type,
+            dtype=torch.bfloat16,
+            enabled=args.amp_dtype == "bf16",
+        ),
+    ):
+        logits = model(inputs)
 
     return cross_entropy(
-        logits.flatten(0, 1),
+        logits.float().flatten(0, 1),
         targets.flatten(),
     )
 
