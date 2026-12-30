@@ -25,7 +25,7 @@ from cs336_basics.instrumentation.training_progress import (
 from cs336_basics.loss import cross_entropy
 
 # Match these import paths to your repo.
-from cs336_basics.optimizer import AdamW, get_lr_cosine_schedule, gradient_clipping
+from cs336_basics.optimizer import GRADIENT_CLIPPING_IMPLEMENTATIONS, AdamW, get_lr_cosine_schedule, gradient_clipping
 from cs336_basics.transformer_lm import TransformerLM
 
 
@@ -69,6 +69,15 @@ def parse_args():
     parser.add_argument("--matmul-precision", choices=["highest", "high", "medium"], default="highest")
     parser.add_argument("--amp-dtype", choices=["fp32", "bf16"], default="fp32")
     parser.add_argument("--profile", action="store_true")
+    parser.add_argument(
+        "--grad-clip-impl",
+        choices=list(GRADIENT_CLIPPING_IMPLEMENTATIONS),
+        default="branchless",
+        help="Gradient clipping implementation to use",
+    )
+
+    # Baseline implementation performs gradient scaling conditionally. We want all three implementations to encounter comparable gradients. Let's introduce a seed parameter so that our experiments start with the same model initialization and, where the data loader uses the global RNG, the same sequence of training batches.
+    parser.add_argument("--seed", type=int, default=42)
 
     return parser.parse_args()
 
@@ -143,6 +152,7 @@ def train_step(
         gradient_clipping(
             model.parameters(),
             args.grad_clip,
+            implementation=args.grad_clip_impl,
         )
 
     with profile_region("optimizer_step", args.profile):
@@ -162,10 +172,15 @@ def evaluate(model, val_tokens, args):
 def main():
     args = parse_args()
 
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+
     torch.set_float32_matmul_precision(args.matmul_precision)
 
     print("Matmul precision:", torch.get_float32_matmul_precision())
     print("TF32 allowed:", torch.backends.cuda.matmul.allow_tf32)
+
+    print(f"Gradient clipping implementation: {args.grad_clip_impl}")
 
     train_tokens = np.load(args.train_data, mmap_mode="r")
     val_tokens = np.load(args.val_data, mmap_mode="r")

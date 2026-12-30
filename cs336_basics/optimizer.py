@@ -112,26 +112,105 @@ def get_lr_cosine_schedule(
 
 
 @torch.no_grad()
-def gradient_clipping(
+def gradient_clipping_baseline(
     parameters: Iterable[Tensor],
     max_l2_norm: float,
 ) -> None:
+    """
+    V1: Original implementation.
+
+    The Python conditional introduces implicit
+    CPU-GPU synchronization.
+    """
     eps = 1e-6
 
-    # Collect all existing gradients
     grads = [p.grad for p in parameters if p.grad is not None]
 
     if not grads:
         return
 
-    # Calculate global L2 norm
     total_squared_norm = sum(grad.square().sum() for grad in grads)
 
     total_norm = torch.sqrt(total_squared_norm)
 
-    # Clip gradients only if necessary
+    # Implicit synchronization on CUDA.
     if total_norm > max_l2_norm:
         scale = max_l2_norm / (total_norm + eps)
 
         for grad in grads:
             grad.mul_(scale)
+
+
+@torch.no_grad()
+def gradient_clipping_branchless(
+    parameters: Iterable[Tensor],
+    max_l2_norm: float,
+) -> None:
+    """
+    V2: Eliminate implicit CPU-GPU synchronization.
+
+    Keep the clipping decision on the device.
+    """
+    eps = 1e-6
+
+    grads = [p.grad for p in parameters if p.grad is not None]
+
+    if not grads:
+        return
+
+    total_squared_norm = sum(grad.square().sum() for grad in grads)
+
+    total_norm = torch.sqrt(total_squared_norm)
+
+    scale = max_l2_norm / (total_norm + eps)
+    scale = torch.clamp(scale, max=1.0)
+
+    for grad in grads:
+        grad.mul_(scale)
+
+
+@torch.no_grad()
+def gradient_clipping_foreach(
+    parameters: Iterable[Tensor],
+    max_l2_norm: float,
+) -> None:
+    """
+    V3: Eliminate implicit synchronization and
+    optimize gradient scaling using multi-tensor operations.
+    """
+    eps = 1e-6
+
+    grads = [p.grad for p in parameters if p.grad is not None]
+
+    if not grads:
+        return
+
+    total_squared_norm = sum(grad.square().sum() for grad in grads)
+
+    total_norm = torch.sqrt(total_squared_norm)
+
+    scale = max_l2_norm / (total_norm + eps)
+    scale = torch.clamp(scale, max=1.0)
+
+    # Multi-tensor operation.
+    torch._foreach_mul_(grads, scale)
+
+
+GRADIENT_CLIPPING_IMPLEMENTATIONS = {
+    "baseline": gradient_clipping_baseline,
+    "branchless": gradient_clipping_branchless,
+    "foreach": gradient_clipping_foreach,
+}
+
+
+def gradient_clipping(
+    parameters: Iterable[Tensor],
+    max_l2_norm: float,
+    implementation: str = "branchless",
+) -> None:
+    """
+    Dispatch to the selected gradient clipping implementation.
+    """
+    clipping_fn = GRADIENT_CLIPPING_IMPLEMENTATIONS[implementation]
+
+    clipping_fn(parameters, max_l2_norm)

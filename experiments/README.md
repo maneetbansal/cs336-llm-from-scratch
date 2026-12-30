@@ -266,3 +266,35 @@ could actually be recovered in training throughput?
 The archive retains configurations and operator summaries. Full training
 traces stay local because of their size. Regenerate them with the profiling
 scripts to inspect event ordering. Individual timings vary across runs.
+
+## 9. Does removing the clipping wait speed up training?
+
+The baseline branches on the gradient norm. The branchless variant computes
+the scale on the device and always applies it. Near the threshold, the
+epsilon can cause a small numerical difference. Foreach groups the scaling
+operations while keeping the same norm computation. The new trainer defaults
+to branchless clipping and seeds PyTorch and NumPy with 42.
+
+Use the trainer from this section's commit. Both scripts select each variant
+explicitly at contexts 64 and 1024 with 16,384 tokens per step.
+
+```sh
+bash experiments/scripts/gradient_clipping_comparison.sh
+bash experiments/scripts/gradient_clipping_profiling.sh
+```
+
+| Clipping | T64 steady-state | T64 end-to-end | T1024 steady-state | T1024 end-to-end |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 193,198 | 182,563 | 70,004 | 68,576 |
+| Branchless | 193,498 | 185,015 | 69,953 | 68,527 |
+| Foreach | 193,494 | 184,801 | 69,946 | 68,570 |
+
+All rates are tokens/s. The [archive](results/nvidia_a40/raw/) uses
+`a40_bf16_clip_*` for benchmarks and `profile_bf16_clip_*` for profiles.
+Validation losses matched across variants at each context length.
+
+At T1024, the first baseline step showed a 201.52 ms CPU wait in clipping.
+With branchless clipping, the next batch's blocking transfer exposed the
+wait in data loading. Steady-state throughput differed by less than 0.2%
+across variants at either length. One run per configuration gives no clear
+evidence of a sustained speedup.
