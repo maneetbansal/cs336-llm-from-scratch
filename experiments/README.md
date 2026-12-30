@@ -88,3 +88,35 @@ Increasing batch size from 256 to 1024 raised end-to-end throughput by 13.2%
 while nearly quadrupling peak allocated memory. Batch 256 provided a useful
 reference for testing larger models. The runs processed different numbers of
 tokens, so their final losses cannot isolate the effect of batch size.
+
+## 3. Model width and depth scaling
+
+How does model size affect throughput when every step processes the same
+16,384 tokens? Both sweeps used FP32, batch size 256, context length 64 and
+200 steps. The width sweep kept two layers, 32 dimensions per head and an FFN
+width of three times the model width. The depth sweep kept width 512 and
+16 heads. The first row reuses the batch 256 measurement from section 2.
+
+```sh
+bash experiments/scripts/model_width_scaling.sh
+bash experiments/scripts/model_depth_scaling.sh
+```
+
+| Width | Layers | Parameters | Steady-state tokens/s | End-to-end tokens/s | Peak allocated (GiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| [128](results/nvidia_a40/raw/a40_fp32_b256/) | 2 | 2,986,624 | 324,168 | 309,163 | 2.36 |
+| [256](results/nvidia_a40/raw/a40_fp32_d256/) | 2 | 6,825,216 | 223,036 | 215,039 | 2.88 |
+| [512](results/nvidia_a40/raw/a40_fp32_d512/) | 2 | 17,058,304 | 122,653 | 119,196 | 3.96 |
+| [512](results/nvidia_a40/raw/a40_fp32_d512_l4/) | 4 | 23,876,096 | 76,080 | 74,512 | 5.86 |
+| [512](results/nvidia_a40/raw/a40_fp32_d512_l8/) | 8 | 37,511,680 | 43,007 | 42,303 | 9.65 |
+
+The width 256 and 512 logs each contain two complete two-layer runs. The
+table uses the second run in each file, matching the original lab comparison.
+The first runs reached 216,395 and 119,511 end-to-end tokens/s respectively.
+Each file has only one saved configuration, so the first run's settings
+cannot be independently verified.
+
+At width 512, increasing depth from two to eight layers reduced end-to-end
+throughput by 64.5% and raised peak allocation from 3.96 to 9.65 GiB.
+The two-layer, width 512 configuration became the reference for comparing
+precision settings with the architecture and token count held fixed.
