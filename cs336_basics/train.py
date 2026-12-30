@@ -15,6 +15,10 @@ from cs336_basics.instrumentation.flops_estimator import (
 from cs336_basics.instrumentation.performance_monitor import (
     PerformanceMonitor,
 )
+from cs336_basics.instrumentation.training_profiler import (
+    profile_region,
+    profile_training,
+)
 from cs336_basics.instrumentation.training_progress import (
     TrainingProgress,
 )
@@ -64,22 +68,26 @@ def parse_args():
     parser.add_argument("--peak-tflops", type=float, default=None)
     parser.add_argument("--matmul-precision", choices=["highest", "high", "medium"], default="highest")
     parser.add_argument("--amp-dtype", choices=["fp32", "bf16"], default="fp32")
+    parser.add_argument("--profile", action="store_true")
 
     return parser.parse_args()
 
 
 def batch_loss(model, tokens, args, fixed_batch=None):
-    if fixed_batch is not None:
-        inputs, targets = fixed_batch
-    else:
-        inputs, targets = get_batch(
-            tokens,
-            args.batch_size,
-            args.context_length,
-            args.device,
-        )
+
+    with profile_region("data_loading", args.profile):
+        if fixed_batch is not None:
+            inputs, targets = fixed_batch
+        else:
+            inputs, targets = get_batch(
+                tokens,
+                args.batch_size,
+                args.context_length,
+                args.device,
+            )
 
     with (
+        profile_region("forward_pass", args.profile),
         torch.autocast(
             device_type=torch.device(args.device).type,
             dtype=torch.bfloat16,
@@ -88,28 +96,57 @@ def batch_loss(model, tokens, args, fixed_batch=None):
     ):
         logits = model(inputs)
 
-    return cross_entropy(
-        logits.float().flatten(0, 1),
-        targets.flatten(),
+    with profile_region("cross_entropy", args.profile):
+        loss = cross_entropy(
+            logits.float().flatten(0, 1),
+            targets.flatten(),
+        )
+
+    return loss
+
+
+def train_step(
+    model,
+    optimizer,
+    train_tokens,
+    iteration,
+    args,
+    fixed_batch=None,
+):
+
+    with profile_region("lr_schedule", args.profile):
+        lr = get_lr_cosine_schedule(
+            iteration,
+            args.max_lr,
+            args.min_lr,
+            args.warmup_iterations,
+            args.decay_iterations,
+        )
+
+        for group in optimizer.param_groups:
+            group["lr"] = lr
+
+    with profile_region("zero_grad", args.profile):
+        optimizer.zero_grad(set_to_none=True)
+
+    loss = batch_loss(
+        model,
+        train_tokens,
+        args,
+        fixed_batch,
     )
 
+    with profile_region("backward_pass", args.profile):
+        loss.backward()
 
-def train_step(model, optimizer, train_tokens, iteration, args, fixed_batch=None):
-    lr = get_lr_cosine_schedule(
-        iteration,
-        args.max_lr,
-        args.min_lr,
-        args.warmup_iterations,
-        args.decay_iterations,
-    )
-    for group in optimizer.param_groups:
-        group["lr"] = lr
+    with profile_region("gradient_clipping", args.profile):
+        gradient_clipping(
+            model.parameters(),
+            args.grad_clip,
+        )
 
-    optimizer.zero_grad(set_to_none=True)
-    loss = batch_loss(model, train_tokens, args, fixed_batch)
-    loss.backward()
-    gradient_clipping(model.parameters(), args.grad_clip)
-    optimizer.step()
+    with profile_region("optimizer_step", args.profile):
+        optimizer.step()
 
     return loss.detach(), lr
 
@@ -126,6 +163,7 @@ def main():
     args = parse_args()
 
     torch.set_float32_matmul_precision(args.matmul_precision)
+
     print("Matmul precision:", torch.get_float32_matmul_precision())
     print("TF32 allowed:", torch.backends.cuda.matmul.allow_tf32)
 
@@ -201,6 +239,23 @@ def main():
 
     if start_iteration >= args.max_iterations:
         print("No remaining training iterations")
+        return
+
+    if args.profile:
+        profile_training(
+            step_fn=lambda iteration: train_step(
+                model,
+                optimizer,
+                train_tokens,
+                iteration,
+                args,
+                fixed_batch,
+            ),
+            device=args.device,
+            output_dir=args.run_dir / "profile",
+            start_iteration=start_iteration,
+        )
+
         return
 
     performance.start_run()

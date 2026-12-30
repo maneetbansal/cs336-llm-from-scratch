@@ -221,3 +221,18 @@ the number of attention scores grows linearly with context. One BF16 score
 tensor per layer would grow from 32 to 512 MiB. The FLOPs estimate leaves
 out the cost of moving those values. Profiling can help identify which
 operations became more expensive.
+
+## 7. Profiling a training step
+
+Use `--profile` for a separate diagnostic run. The trainer executes ten
+warmup updates, waits for outstanding CUDA work, captures three updates
+and exits before normal validation and checkpointing. This mode uses its
+own step count even when the command specifies more iterations.
+
+The [profiler](../cs336_basics/instrumentation/training_profiler.py) records
+CPU activity and, on CUDA, device activity. Named regions cover learning rate
+scheduling, gradient clearing, data loading, forward, loss, backward, clipping
+and the optimizer update. Under the run directory, `profile/operator_summary.txt`
+shows the top 30 aggregated rows by self time. Open `profile/training_trace.json`
+in Perfetto to inspect individual events, including regions outside the top 30.
+Use unprofiled runs for throughput comparisons.
