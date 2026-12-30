@@ -52,3 +52,39 @@ This short run establishes that the pipeline works. It is too short to estimate
 steady-state throughput or judge model quality. With only 256 tokens per step,
 the next question is how throughput changes as batch size increases while the
 model and context length stay fixed.
+
+## 2. Batch size scaling
+
+How many more tokens can the A40 process per second as the batch grows?
+The sweep kept the smoke test's 2,986,624-parameter model, FP32 precision
+and 64-token context. Each run lasted 200 steps with evaluation and
+checkpointing at the end. Batch 4 was measured again under this schedule.
+
+For the scaling experiments, use the trainer at
+`99e3ed6` with the environment and data described above. Run the scripts from
+the repository root with fresh run directories.
+
+```sh
+bash experiments/scripts/batch_size_scaling.sh
+```
+
+Each batch size links to its configuration and metrics. Steady-state throughput
+divides the tokens processed in steps 21–200 by the sum of those nine training
+windows' durations. End-to-end throughput includes all 200 steps, evaluation
+and checkpointing. Peak memory is the largest allocation reported across
+all training windows.
+
+| Batch | Tokens/step | Steady-state tokens/s | End-to-end tokens/s | Peak allocated (GiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| [4](results/nvidia_a40/raw/a40_fp32_b4/) | 256 | 6,185 | 6,164 | 0.09 |
+| [16](results/nvidia_a40/raw/a40_fp32_b16/) | 1,024 | 25,134 | 24,195 | 0.20 |
+| [64](results/nvidia_a40/raw/a40_fp32_b64/) | 4,096 | 101,615 | 98,528 | 0.63 |
+| [128](results/nvidia_a40/raw/a40_fp32_b128/) | 8,192 | 211,329 | 202,898 | 1.21 |
+| [256](results/nvidia_a40/raw/a40_fp32_b256/) | 16,384 | 324,168 | 309,163 | 2.36 |
+| [512](results/nvidia_a40/raw/a40_fp32_b512/) | 32,768 | 347,225 | 337,546 | 4.67 |
+| [1024](results/nvidia_a40/raw/a40_fp32_b1024/) | 65,536 | 355,971 | 349,859 | 9.29 |
+
+Increasing batch size from 256 to 1024 raised end-to-end throughput by 13.2%
+while nearly quadrupling peak allocated memory. Batch 256 provided a useful
+reference for testing larger models. The runs processed different numbers of
+tokens, so their final losses cannot isolate the effect of batch size.
