@@ -62,6 +62,7 @@ def parse_args():
 
     parser.add_argument("--run-dir", type=Path, default=Path("runs/default"))
     parser.add_argument("--peak-tflops", type=float, default=None)
+    parser.add_argument("--matmul-precision", choices=["highest", "high", "medium"], default="highest")
 
     return parser.parse_args()
 
@@ -115,6 +116,11 @@ def evaluate(model, val_tokens, args):
 
 def main():
     args = parse_args()
+
+    torch.set_float32_matmul_precision(args.matmul_precision)
+    print("Matmul precision:", torch.get_float32_matmul_precision())
+    print("TF32 allowed:", torch.backends.cuda.matmul.allow_tf32)
+
     train_tokens = np.load(args.train_data, mmap_mode="r")
     val_tokens = np.load(args.val_data, mmap_mode="r")
 

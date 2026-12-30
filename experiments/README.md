@@ -120,3 +120,42 @@ At width 512, increasing depth from two to eight layers reduced end-to-end
 throughput by 64.5% and raised peak allocation from 3.96 to 9.65 GiB.
 The two-layer, width 512 configuration became the reference for comparing
 precision settings with the architecture and token count held fixed.
+
+## 4. FP32 versus TF32 on the A40
+
+How much faster can the same model train when CUDA can use TF32 for eligible
+FP32 matrix multiplications? Both runs used the two-layer, width 512 model
+from section 3, with 256 sequences of 64 tokens per step for 200 steps.
+The comparison used a fresh FP32 baseline.
+
+Use the trainer from the commit introducing this section and the environment
+from section 1. The [script](scripts/precision_comparison.sh) preserves the
+original terminal commands. Run it from the repository root with fresh output
+directories under `runs/`.
+
+```sh
+bash experiments/scripts/precision_comparison.sh
+```
+
+| Measurement | [FP32](results/nvidia_a40/raw/a40_fp32_precision/) | [TF32 allowed](results/nvidia_a40/raw/a40_tf32_precision/) |
+| --- | ---: | ---: |
+| Matmul precision | `highest` | `high` |
+| Steady-state tokens/s | 122,147 | 164,460 |
+| End-to-end tokens/s | 117,631 | 157,784 |
+| Steady-state step time (ms) | 134.13 | 99.62 |
+| Estimated steady-state TFLOP/s | 8.84 | 11.91 |
+| Reference peak TFLOP/s | 37.4 | 74.8 |
+| Model FLOPs utilization (MFU) | 23.65% | 15.92% |
+| Peak allocated memory (GiB) | 3.957 | 3.957 |
+| Final validation loss | 2.964 | 2.995 |
+
+Using the measurement windows defined in section 2, allowing TF32 raised
+throughput by 34.6% and reduced step time by 25.7%. MFU fell because the
+reference peak doubled while estimated model TFLOP/s rose by about a third.
+The trainer reported TF32 disabled for the first run and enabled for the
+second. These settings alone cannot establish which kernels used TF32.
+
+Both runs retained FP32 tensor storage and recorded the same peak allocation.
+That raised the next question. Could BF16 mixed precision reduce memory use
+as well as step time? With one run per setting and no recorded seed, the
+validation losses are descriptive only.
