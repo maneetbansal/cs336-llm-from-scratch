@@ -236,3 +236,33 @@ and the optimizer update. Under the run directory, `profile/operator_summary.txt
 shows the top 30 aggregated rows by self time. Open `profile/training_trace.json`
 in Perfetto to inspect individual events, including regions outside the top 30.
 Use unprofiled runs for throughput comparisons.
+
+## 8. Where did the extra time go?
+
+Run [the two profiles](scripts/bf16_context_profiling.sh) with the trainer
+at `4ecbbfa` to retain the original gradient clipping and blocking transfers.
+
+```sh
+bash experiments/scripts/bf16_context_profiling.sh
+```
+
+| Three captured steps | [Context 64](results/nvidia_a40/raw/profile_bf16_t64/profile/operator_summary.txt) | [Context 1024](results/nvidia_a40/raw/profile_bf16_t1024/profile/operator_summary.txt) |
+| --- | ---: | ---: |
+| Aggregate self CUDA time | 252.371 ms | 700.148 ms |
+| Division calls | 195 | 195 |
+| Division self CUDA time | 16.323 ms | 122.910 ms |
+| First CPU stream wait inside clipping | 32.949 ms | 198.755 ms |
+
+Division took 7.5× as much device time at the same call count. The table
+groups operations across the model, so it cannot attribute all of that
+increase to attention.
+
+In the local traces, the CPU evaluated a CUDA scalar inside
+`gradient_clipping`. In Perfetto, follow `aten::is_nonzero` through
+`aten::item` to `cudaStreamSynchronize` and compare the GPU stream over that
+interval. The GPU was still executing queued work. How much of the CPU wait
+could actually be recovered in training throughput?
+
+The archive retains configurations and operator summaries. Full training
+traces stay local because of their size. Regenerate them with the profiling
+scripts to inspect event ordering. Individual timings vary across runs.
