@@ -195,3 +195,29 @@ window peaks cannot identify which tensors were live at the peak.
 Each setting had one unseeded run, so the loss differences give little
 evidence about model quality. The BF16 run at context length 64 became the
 reference for testing longer sequences at a fixed number of tokens per step.
+
+## 6. Context length at a fixed token budget
+
+What changes when the same 16,384 tokens are arranged into longer sequences?
+The [context sweep](scripts/context_length_scaling.sh) used the BF16 trainer
+at `379ace9` and the two-layer model from section 5. Each run lasted 200 steps.
+The first row reuses the BF16 precision run.
+
+```sh
+bash experiments/scripts/context_length_scaling.sh
+```
+
+| Context | Batch | Steady-state tokens/s | End-to-end tokens/s | Peak allocated (GiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| [64](results/nvidia_a40/raw/a40_bf16_precision/) | 256 | 189,682 | 180,561 | 3.65 |
+| [128](results/nvidia_a40/raw/a40_bf16_t128/) | 128 | 172,347 | 165,090 | 3.83 |
+| [256](results/nvidia_a40/raw/a40_bf16_t256/) | 64 | 143,243 | 137,901 | 4.21 |
+| [512](results/nvidia_a40/raw/a40_bf16_t512/) | 32 | 105,846 | 102,641 | 4.96 |
+| [1024](results/nvidia_a40/raw/a40_bf16_t1024/) | 16 | 69,903 | 68,570 | 8.45 |
+
+From context 64 to 1024, estimated FLOPs per token grew 16.3% while steady-state
+step time rose from 86.38 to 234.38 ms (2.71×). At fixed batch × context,
+the number of attention scores grows linearly with context. One BF16 score
+tensor per layer would grow from 32 to 512 MiB. The FLOPs estimate leaves
+out the cost of moving those values. Profiling can help identify which
+operations became more expensive.
