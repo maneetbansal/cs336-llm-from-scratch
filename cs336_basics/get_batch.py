@@ -7,7 +7,9 @@ def get_batch(
     batch_size: int,
     context_length: int,
     device: str,
+    transfer_mode: str = "baseline",
 ) -> tuple[torch.Tensor, torch.Tensor]:
+
     num_starts = len(x) - context_length
     if num_starts <= 0:
         raise ValueError("Dataset must contain at least context_length + 1 tokens.")
@@ -22,7 +24,24 @@ def get_batch(
         inputs[row] = window[:-1]
         targets[row] = window[1:]
 
-    return (
-        torch.as_tensor(inputs, dtype=torch.long, device=device),
-        torch.as_tensor(targets, dtype=torch.long, device=device),
-    )
+    # Create CPU tensors sharing memory with NumPy arrays
+    inputs = torch.from_numpy(inputs)
+    targets = torch.from_numpy(targets)
+
+    if transfer_mode == "baseline":
+        return inputs.to(device), targets.to(device)
+
+    elif transfer_mode == "non_blocking":
+        return (
+            inputs.to(device, non_blocking=True),
+            targets.to(device, non_blocking=True),
+        )
+
+    elif transfer_mode == "pinned":
+        return (
+            inputs.pin_memory().to(device, non_blocking=True),
+            targets.pin_memory().to(device, non_blocking=True),
+        )
+
+    else:
+        raise ValueError(f"Unknown transfer mode: {transfer_mode}")

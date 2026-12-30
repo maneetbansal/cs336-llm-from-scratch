@@ -79,6 +79,8 @@ def parse_args():
     # Baseline implementation performs gradient scaling conditionally. We want all three implementations to encounter comparable gradients. Let's introduce a seed parameter so that our experiments start with the same model initialization and, where the data loader uses the global RNG, the same sequence of training batches.
     parser.add_argument("--seed", type=int, default=42)
 
+    parser.add_argument("--data-transfer-mode", choices=["baseline", "non_blocking", "pinned"], default="baseline")
+
     return parser.parse_args()
 
 
@@ -93,6 +95,7 @@ def batch_loss(model, tokens, args, fixed_batch=None):
                 args.batch_size,
                 args.context_length,
                 args.device,
+                transfer_mode=args.data_transfer_mode,
             )
 
     with (

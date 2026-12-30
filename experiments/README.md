@@ -298,3 +298,38 @@ With branchless clipping, the next batch's blocking transfer exposed the
 wait in data loading. Steady-state throughput differed by less than 0.2%
 across variants at either length. One run per configuration gives no clear
 evidence of a sustained speedup.
+
+## 10. Following the wait into data loading
+
+With branchless clipping and seed 42 fixed, the [transfer comparison](scripts/data_loading_experiment.sh)
+tested blocking copies, non-blocking copies from pageable memory and
+non-blocking copies after pinning each batch. The trainer defaults to blocking
+copies. Each step transfers 256 KiB of input and target token IDs.
+
+```sh
+bash experiments/scripts/data_loading_experiment.sh benchmark 64
+bash experiments/scripts/data_loading_experiment.sh benchmark 1024
+bash experiments/scripts/data_loading_experiment.sh profile 64
+bash experiments/scripts/data_loading_experiment.sh profile 1024
+```
+
+| Transfer | T64 steady-state | T64 end-to-end | T1024 steady-state | T1024 end-to-end |
+| --- | ---: | ---: | ---: | ---: |
+| Blocking | 193,655 | 183,992 | 69,994 | 68,651 |
+| Non-blocking | 193,879 | 185,207 | 70,042 | 68,720 |
+| Pinned | 193,898 | 185,344 | 70,034 | 68,711 |
+
+All rates are tokens/s. The [archive](results/nvidia_a40/raw/) uses
+`a40_bf16_data_*` for benchmarks and `profile_bf16_data_*` for profiles.
+The [GPU telemetry](results/nvidia_a40/raw/data_loading_gpu_metrics.csv)
+samples activity once per second, too slowly to resolve individual steps.
+
+At T1024, the blocking trace showed two waits above 180 ms during data loading.
+With non-blocking transfers, the only long named synchronization was a
+234.679 ms device wait outside the training steps at the end of capture.
+This is consistent with the profiler waiting for queued GPU work to finish.
+
+The largest steady-state throughput gain was 0.13% across these single runs.
+The CPU could submit work earlier, but training still waited for the GPU to
+finish roughly the same workload. The traces show why a long CPU wait alone
+is a poor estimate of the time an optimization can save.

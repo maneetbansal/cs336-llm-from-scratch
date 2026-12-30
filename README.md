@@ -6,6 +6,16 @@ For a full description of the assignment, see the assignment handout at
 If you see any issues with the assignment handout or code, please feel free to
 raise a GitHub issue or open a pull request with a fix.
 
+## TinyStories training on an NVIDIA A40
+
+The [experiment journal](experiments/README.md) follows the training pipeline
+from an FP32 smoke test through batch size, model size, precision and context
+length comparisons. It includes commands, archived results and profiling notes.
+
+With 16,384 tokens per step, increasing context length from 64 to 1024 raised
+BF16 step time from 86 to 234 ms. Moving CPU waits out of gradient clipping
+and data loading barely changed steady-state throughput in these runs.
+
 ## Setup
 
 ### Environment
